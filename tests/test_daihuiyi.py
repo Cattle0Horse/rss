@@ -4,9 +4,9 @@ from datetime import timedelta, timezone
 from src.sources.daihuiyi import (
     BASE_URL,
     BLOG_URL,
-    LOCKED_NOTICE,
+    LOCKED_SUFFIX,
     build_feed,
-    parse_article_detail,
+    parse_article_summary,
     parse_blog_index,
 )
 
@@ -45,66 +45,9 @@ INDEX_HTML = """<!DOCTYPE html>
 </html>
 """
 
-TEXT_ARTICLE_HTML = """<!DOCTYPE html>
-<html>
-<head><meta name="description" content="图文摘要"></head>
-<body>
-  <article>
-    <section>
-      <header><h1>普通图文文章</h1></header>
-      <aside><button>复制链接</button></aside>
-    </section>
-    <div class="_hashed_body_xyz">
-      <h2>第一节</h2>
-      <p>正文内容，查看 <a href="/blog/other">另一篇文章</a>。</p>
-      <p><a href="#section-2">锚点</a> 和 <a href="mailto:test@example.com">邮件</a></p>
-      <figure><img src="/media/slide-01.jpg" alt="图 1"></figure>
-      <script>alert('drop me')</script>
-      <button>分享</button>
-    </div>
-  </article>
-</body>
-</html>
-"""
-
-VIDEO_ARTICLE_HTML = """<!DOCTYPE html>
-<html>
-<head><meta name="description" content="视频摘要"></head>
-<body>
-  <article>
-    <section>
-      <header>
-        <figure class="_hero_hash">
-          <video controls poster="/media/video/cover.webp">
-            <source src="/media/video/clip.mp4" type="video/mp4">
-            <track kind="captions" src="/media/video/captions.vtt">
-            <a href="/media/video/clip.mp4">打开视频</a>
-          </video>
-        </figure>
-        <h1>带视频的文章</h1>
-      </header>
-    </section>
-    <div class="_hashed_body_abc">
-      <p>视频简介段落。</p>
-    </div>
-  </article>
-</body>
-</html>
-"""
-
-LOCKED_ARTICLE_HTML = """<!DOCTYPE html>
-<html>
-<head><meta name="description" content="加密摘要"></head>
-<body>
-  <main>
-    <section>
-      <h2>输入密码，继续阅读</h2>
-      <form><input id="article-password" type="password"><button type="submit">解锁</button></form>
-    </section>
-  </main>
-</body>
-</html>
-"""
+TEXT_ARTICLE_HTML = '<html><head><meta name="description" content="图文摘要"></head></html>'
+VIDEO_ARTICLE_HTML = '<html><head><meta name="description" content="视频摘要"></head></html>'
+LOCKED_ARTICLE_HTML = '<html><head><meta name="description" content="加密摘要"></head></html>'
 
 
 class TestDaihuiyiSource(unittest.TestCase):
@@ -127,35 +70,11 @@ class TestDaihuiyiSource(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_blog_index("<html><body><section id='articles'></section></body></html>")
 
-    def test_parse_text_article_cleans_and_absolutizes(self) -> None:
-        summary, content = parse_article_detail(TEXT_ARTICLE_HTML, BASE_URL)
-        self.assertEqual(summary, "图文摘要")
-        self.assertIn('src="https://daihuiyi.com/media/slide-01.jpg"', content)
-        self.assertIn('href="https://daihuiyi.com/blog/other"', content)
-        self.assertIn('href="#section-2"', content)
-        self.assertIn('href="mailto:test@example.com"', content)
-        self.assertNotIn("<script", content)
-        self.assertNotIn("<button", content)
+    def test_parse_article_summary(self) -> None:
+        self.assertEqual(parse_article_summary(TEXT_ARTICLE_HTML), "图文摘要")
+        self.assertEqual(parse_article_summary("<html><head></head></html>"), "")
 
-    def test_parse_video_article_preserves_hero_figure(self) -> None:
-        summary, content = parse_article_detail(VIDEO_ARTICLE_HTML, BASE_URL)
-        self.assertEqual(summary, "视频摘要")
-        self.assertIn("<figure", content)
-        self.assertIn('poster="https://daihuiyi.com/media/video/cover.webp"', content)
-        self.assertIn('src="https://daihuiyi.com/media/video/clip.mp4"', content)
-        self.assertIn('src="https://daihuiyi.com/media/video/captions.vtt"', content)
-        self.assertIn('href="https://daihuiyi.com/media/video/clip.mp4"', content)
-        self.assertIn("视频简介段落。", content)
-
-    def test_parse_locked_article_omits_password_form(self) -> None:
-        summary, content = parse_article_detail(LOCKED_ARTICLE_HTML, BASE_URL)
-        self.assertEqual(summary, "加密摘要")
-        self.assertIn("加密摘要", content)
-        self.assertIn(LOCKED_NOTICE, content)
-        self.assertNotIn("<form", content)
-        self.assertNotIn("<input", content)
-
-    def test_build_feed_sorts_descending(self) -> None:
+    def test_build_feed_sorts_descending_and_marks_locked(self) -> None:
         pages = {
             BLOG_URL: INDEX_HTML,
             "https://daihuiyi.com/blog/text-post": TEXT_ARTICLE_HTML,
@@ -172,6 +91,8 @@ class TestDaihuiyiSource(unittest.TestCase):
                 "https://daihuiyi.com/blog/text-post",
             ],
         )
+        self.assertEqual(feed.items[0].summary, "视频摘要")
+        self.assertEqual(feed.items[1].summary, f"加密摘要{LOCKED_SUFFIX}")
 
     def test_build_feed_survives_single_detail_failure(self) -> None:
         pages = {
@@ -195,8 +116,7 @@ class TestDaihuiyiSource(unittest.TestCase):
                 "https://daihuiyi.com/blog/text-post",
             ],
         )
-        locked_item = feed.items[1]
-        self.assertIn(LOCKED_NOTICE, locked_item.content_html)
+        self.assertEqual(feed.items[1].summary, f"加密复盘{LOCKED_SUFFIX}")
 
 
 if __name__ == "__main__":

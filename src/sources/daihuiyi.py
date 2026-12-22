@@ -2,13 +2,11 @@ from concurrent.futures import ThreadPoolExecutor
 import sys
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from html import escape as html_escape
 from typing import Any
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup, Tag
 
-from src.html_utils import clean_and_absolutize
 from src.http_client import fetch_text
 from src.models import Feed, FeedItem
 
@@ -16,7 +14,7 @@ SOURCE_ID = "daihuiyi"
 BASE_URL = "https://daihuiyi.com"
 BLOG_URL = f"{BASE_URL}/blog"
 SHANGHAI_TZ = timezone(timedelta(hours=8))
-LOCKED_NOTICE = "<em>该文章需访问密码，请前往原文页面解锁阅读。</em>"
+LOCKED_SUFFIX = "（需访问密码，请前往原文页面解锁阅读）"
 
 
 def _meta_description(soup: BeautifulSoup) -> str:
@@ -82,65 +80,38 @@ def parse_blog_index(
     return title, description, entries
 
 
-def parse_article_detail(html: str, base_url: str = BASE_URL) -> tuple[str, str]:
+def parse_article_summary(html: str) -> str:
     soup = BeautifulSoup(html, "html.parser")
-    summary = _meta_description(soup)
-
-    article = soup.find("article")
-    has_password_gate = soup.select_one('input[type="password"]') is not None
-    if not isinstance(article, Tag) or has_password_gate:
-        parts = []
-        if summary:
-            parts.append(f"<p>{html_escape(summary)}</p>")
-        parts.append(f"<p>{LOCKED_NOTICE}</p>")
-        return summary, "\n".join(parts)
-
-    content_parts: list[str] = []
-
-    hero_figure = article.select_one("header figure")
-    if isinstance(hero_figure, Tag):
-        hero_html = clean_and_absolutize(hero_figure, base_url, include_root=True)
-        if hero_html:
-            content_parts.append(hero_html)
-
-    body_div = article.find("div", recursive=False)
-    if not isinstance(body_div, Tag):
-        body_div = article.select_one('div[class*="articleBody"]')
-
-    if isinstance(body_div, Tag):
-        body_html = clean_and_absolutize(body_div, base_url)
-        if body_html:
-            content_parts.append(body_html)
-
-    content_html = "\n".join(content_parts)
-    return summary, content_html
+    return _meta_description(soup)
 
 
 def _fetch_entry_item(
     entry: dict[str, Any], fetcher: Callable[[str], str]
 ) -> FeedItem:
     link = entry["link"]
+    title = entry["title"]
     summary = ""
-    content_html = ""
     try:
         detail_html = fetcher(link)
-        summary, content_html = parse_article_detail(detail_html, BASE_URL)
+        summary = parse_article_summary(detail_html)
     except Exception as exc:
         print(
             f"[warn] [{SOURCE_ID}] failed to fetch {link}: {exc}",
             file=sys.stderr,
         )
-        if entry["locked"]:
-            content_html = f"<p>{LOCKED_NOTICE}</p>"
+
+    if not summary:
+        summary = title
+    if entry["locked"] and LOCKED_SUFFIX not in summary:
+        summary = f"{summary}{LOCKED_SUFFIX}"
 
     categories = (entry["category"],) if entry["category"] else ()
     return FeedItem(
-        title=entry["title"],
+        title=title,
         link=link,
         guid=link,
         pub_date=entry["pub_date"],
-        summary=summary or entry["title"],
-        content_html=content_html,
+        summary=summary,
         categories=categories,
     )
 
@@ -152,7 +123,9 @@ def build_feed(
     title, description, entries = parse_blog_index(index_html, BASE_URL)
 
     with ThreadPoolExecutor(max_workers=max(1, max_workers)) as executor:
-        items = list(executor.map(lambda entry: _fetch_entry_item(entry, fetcher), entries))
+        items = list(
+            executor.map(lambda entry: _fetch_entry_item(entry, fetcher), entries)
+        )
 
     items.sort(key=lambda item: item.pub_date, reverse=True)
     return Feed(

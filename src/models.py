@@ -9,7 +9,6 @@ class FeedItem:
     guid: str
     pub_date: datetime
     summary: str
-    content_html: str = ""
     categories: tuple[str, ...] = ()
 
 

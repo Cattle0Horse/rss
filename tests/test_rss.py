@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from src.models import Feed, FeedItem
 from src.rss import render_index_html, render_rss
 
-CONTENT_NS = "{http://purl.org/rss/1.0/modules/content/}"
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
 
 
@@ -24,7 +23,6 @@ class TestRssRendering(unittest.TestCase):
                     guid="https://example.com/blog/older",
                     pub_date=datetime(2026, 1, 1, 0, 0, tzinfo=tz),
                     summary="Older summary",
-                    content_html="<p>Hello</p>",
                     categories=("Cat A",),
                 ),
                 FeedItem(
@@ -32,17 +30,19 @@ class TestRssRendering(unittest.TestCase):
                     link="https://example.com/blog/newer",
                     guid="https://example.com/blog/newer",
                     pub_date=datetime(2026, 2, 10, 0, 0, tzinfo=tz),
-                    summary="Newer summary",
-                    content_html="<p>CDATA edge: ]]> works</p>",
+                    summary="Newer summary & <details>",
                     categories=("Cat B", "Cat C"),
                 ),
             ],
         )
 
-    def test_render_rss_valid_xml_and_metadata(self) -> None:
+    def test_render_rss_valid_xml_without_content_encoded(self) -> None:
         xml_text = render_rss(
             self.feed, self_url="https://user.github.io/rss/demo.xml"
         )
+        self.assertNotIn("content:encoded", xml_text)
+        self.assertNotIn("xmlns:content", xml_text)
+
         root = ET.fromstring(xml_text)
         channel = root.find("channel")
         assert channel is not None
@@ -53,15 +53,14 @@ class TestRssRendering(unittest.TestCase):
         assert atom_link is not None
         self.assertEqual(atom_link.attrib["href"], "https://user.github.io/rss/demo.xml")
 
-        # lastBuildDate is deterministic and matches the latest item's pubDate
         expected_build_date = "Tue, 10 Feb 2026 00:00:00 +0800"
         self.assertEqual(channel.findtext("lastBuildDate"), expected_build_date)
 
         items = channel.findall("item")
         self.assertEqual(len(items), 2)
         self.assertEqual(
-            items[1].findtext(f"{CONTENT_NS}encoded"),
-            "<p>CDATA edge: ]]> works</p>",
+            items[1].findtext("description"),
+            "Newer summary & <details>",
         )
         self.assertEqual(
             [cat.text for cat in items[1].findall("category")],

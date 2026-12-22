@@ -80,7 +80,6 @@ class TestBuildRemoteDiff(unittest.TestCase):
                     guid="https://example.com/1",
                     pub_date=datetime(2026, 1, 1, tzinfo=timezone(timedelta(hours=8))),
                     summary="Summary",
-                    content_html="<p>Body</p>",
                 )
             ],
         )

@@ -6,14 +6,10 @@ from xml.sax.saxutils import quoteattr
 from src.models import Feed
 
 
-def _wrap_cdata(content: str) -> str:
-    return "<![CDATA[" + content.replace("]]>", "]]]]><![CDATA[>") + "]]>"
-
-
 def render_rss(feed: Feed, self_url: str | None = None) -> str:
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        '<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom">',
+        '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
         "  <channel>",
         f"    <title>{xml_escape(feed.title)}</title>",
         f"    <link>{xml_escape(feed.link)}</link>",
@@ -41,10 +37,6 @@ def render_rss(feed: Feed, self_url: str | None = None) -> str:
         for category in item.categories:
             lines.append(f"      <category>{xml_escape(category)}</category>")
         lines.append(f"      <description>{xml_escape(item.summary)}</description>")
-        if item.content_html:
-            lines.append(
-                f"      <content:encoded>{_wrap_cdata(item.content_html)}</content:encoded>"
-            )
         lines.append("    </item>")
 
     lines.extend(["  </channel>", "</rss>", ""])
