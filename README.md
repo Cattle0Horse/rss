@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | `daihuiyi` | [Blog — Elise Dai](https://daihuiyi.com/blog) | `<Pages URL>/daihuiyi.xml` |
 | `oiloil` | [Oil Book](https://book.oiloil.org/) | `<Pages URL>/oiloil.xml` |
+| `antaripasaha` | [Antaripa Saha](https://antaripasaha.com/blogs) | `<Pages URL>/antaripasaha.xml` |
 
 启用 GitHub Pages 后，默认地址格式为 `https://<owner>.github.io/<repo>/daihuiyi.xml`（访问根路径可查看 `index.html` 汇总页）。
 
