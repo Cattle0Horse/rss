@@ -1,8 +1,5 @@
-from concurrent.futures import ThreadPoolExecutor
-import sys
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Any
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup, Tag
@@ -14,7 +11,7 @@ SOURCE_ID = "daihuiyi"
 BASE_URL = "https://daihuiyi.com"
 BLOG_URL = f"{BASE_URL}/blog"
 SHANGHAI_TZ = timezone(timedelta(hours=8))
-LOCKED_SUFFIX = "（需访问密码，请前往原文页面解锁阅读）"
+LOCKED_NOTICE = "需访问密码，请前往原文页面解锁阅读"
 
 
 def _meta_description(soup: BeautifulSoup) -> str:
@@ -33,13 +30,13 @@ def _parse_date(raw: str) -> datetime:
 
 def parse_blog_index(
     html: str, base_url: str = BASE_URL
-) -> tuple[str, str, list[dict[str, Any]]]:
+) -> tuple[str, str, list[FeedItem]]:
     soup = BeautifulSoup(html, "html.parser")
     title = soup.title.get_text(strip=True) if soup.title else "Blog — Elise Dai"
     description = _meta_description(soup)
 
     anchors = soup.select('section#articles a[href^="/blog/"]')
-    entries: list[dict[str, Any]] = []
+    items: list[FeedItem] = []
     seen_hrefs: set[str] = set()
 
     for anchor in anchors:
@@ -49,7 +46,9 @@ def parse_blog_index(
         seen_hrefs.add(href)
 
         strong = anchor.find("strong")
-        item_title = strong.get_text(strip=True) if strong else anchor.get_text(strip=True)
+        item_title = (
+            strong.get_text(strip=True) if strong else anchor.get_text(strip=True)
+        )
         if not item_title:
             continue
 
@@ -60,74 +59,30 @@ def parse_blog_index(
         raw_dt = time_tag.get("datetime") if isinstance(time_tag, Tag) else None
         if not isinstance(raw_dt, str):
             continue
-        pub_date = _parse_date(raw_dt)
 
         locked = anchor.select_one('svg[aria-label="需密码"]') is not None
-
-        entries.append(
-            {
-                "link": urljoin(base_url, href),
-                "title": item_title,
-                "category": category,
-                "pub_date": pub_date,
-                "locked": locked,
-            }
+        link = urljoin(base_url, href)
+        items.append(
+            FeedItem(
+                title=item_title,
+                link=link,
+                guid=link,
+                pub_date=_parse_date(raw_dt),
+                summary=LOCKED_NOTICE if locked else "",
+                categories=(category,) if category else (),
+            )
         )
 
-    if not entries:
+    if not items:
         raise ValueError("No articles found on daihuiyi blog index")
 
-    return title, description, entries
+    items.sort(key=lambda item: (item.pub_date, item.link), reverse=True)
+    return title, description, items
 
 
-def parse_article_summary(html: str) -> str:
-    soup = BeautifulSoup(html, "html.parser")
-    return _meta_description(soup)
-
-
-def _fetch_entry_item(
-    entry: dict[str, Any], fetcher: Callable[[str], str]
-) -> FeedItem:
-    link = entry["link"]
-    title = entry["title"]
-    summary = ""
-    try:
-        detail_html = fetcher(link)
-        summary = parse_article_summary(detail_html)
-    except Exception as exc:
-        print(
-            f"[warn] [{SOURCE_ID}] failed to fetch {link}: {exc}",
-            file=sys.stderr,
-        )
-
-    if not summary:
-        summary = title
-    if entry["locked"] and LOCKED_SUFFIX not in summary:
-        summary = f"{summary}{LOCKED_SUFFIX}"
-
-    categories = (entry["category"],) if entry["category"] else ()
-    return FeedItem(
-        title=title,
-        link=link,
-        guid=link,
-        pub_date=entry["pub_date"],
-        summary=summary,
-        categories=categories,
-    )
-
-
-def build_feed(
-    fetcher: Callable[[str], str] = fetch_text, max_workers: int = 4
-) -> Feed:
+def build_feed(fetcher: Callable[[str], str] = fetch_text) -> Feed:
     index_html = fetcher(BLOG_URL)
-    title, description, entries = parse_blog_index(index_html, BASE_URL)
-
-    with ThreadPoolExecutor(max_workers=max(1, max_workers)) as executor:
-        items = list(
-            executor.map(lambda entry: _fetch_entry_item(entry, fetcher), entries)
-        )
-
-    items.sort(key=lambda item: item.pub_date, reverse=True)
+    title, description, items = parse_blog_index(index_html, BASE_URL)
     return Feed(
         id=SOURCE_ID,
         title=title,

@@ -67,6 +67,27 @@ class TestRssRendering(unittest.TestCase):
             ["Cat B", "Cat C"],
         )
 
+    def test_render_rss_omits_empty_description(self) -> None:
+        feed = Feed(
+            id="demo",
+            title="Demo",
+            link="https://example.com/blog",
+            description="Desc",
+            items=[
+                FeedItem(
+                    title="Title Only Post",
+                    link="https://example.com/blog/title-only",
+                    guid="https://example.com/blog/title-only",
+                    pub_date=datetime(2026, 2, 10, 0, 0, tzinfo=timezone(timedelta(hours=8))),
+                    summary="",
+                )
+            ],
+        )
+        root = ET.fromstring(render_rss(feed))
+        item = root.find("channel/item")
+        assert item is not None
+        self.assertIsNone(item.find("description"))
+
     def test_render_rss_deterministic_across_calls(self) -> None:
         first = render_rss(self.feed)
         second = render_rss(self.feed)

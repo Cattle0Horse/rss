@@ -5,7 +5,6 @@ from src.sources.antaripasaha import (
     BASE_URL,
     BLOG_URL,
     build_feed,
-    parse_article_summary,
     parse_blog_index,
     parse_date,
 )
@@ -85,33 +84,6 @@ INDEX_HTML = """<!DOCTYPE html>
 </html>
 """
 
-INTERNAL_META_HTML = """<!DOCTYPE html>
-<html>
-<head>
-  <meta name="description" content="Comparing text RAG and multimodal search on the same corpus.">
-</head>
-<body><main><div class="markdown-body"><p>Fallback body text.</p></div></main></body>
-</html>
-"""
-
-INTERNAL_DASH_META_HTML = """<!DOCTYPE html>
-<html>
-<head>
-  <meta name="description" content="---">
-</head>
-<body>
-  <main>
-    <article class="reader">
-      <header class="reader-heading"><h1>why doing hard things matter?</h1><p>---</p></header>
-      <div class="markdown-body">
-        <p>it’s super tempting to take the path of least resistance.</p>
-      </div>
-    </article>
-  </main>
-</body>
-</html>
-"""
-
 
 class TestAntaripaSahaSource(unittest.TestCase):
     def test_parse_date_variants(self) -> None:
@@ -136,71 +108,26 @@ class TestAntaripaSahaSource(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_date("TBD")
 
-    def test_parse_blog_index_dedups_and_classifies_links(self) -> None:
-        title, description, entries = parse_blog_index(INDEX_HTML, BASE_URL)
-        self.assertEqual(title, "Antaripa Saha")
-        self.assertIn("applied AI consultant", description)
-        self.assertEqual(len(entries), 5)
-
-        self.assertEqual(
-            entries[0]["link"],
-            "https://www.decodingai.com/p/failure-patterns-in-ai-traces",
-        )
-        self.assertFalse(entries[0]["is_internal"])
-        self.assertEqual(
-            entries[1]["link"],
-            "https://antaripasaha.com/blogs/when-search-needs-to-see",
-        )
-        self.assertTrue(entries[1]["is_internal"])
-        self.assertEqual(entries[3]["pub_date"], datetime(2024, 9, 16, tzinfo=timezone.utc))
-        self.assertEqual(entries[4]["pub_date"], datetime(2025, 4, 29, tzinfo=timezone.utc))
-
     def test_parse_blog_index_empty_raises(self) -> None:
         with self.assertRaises(ValueError):
             parse_blog_index("<html><body><main></main></body></html>")
 
-    def test_parse_article_summary_handles_meta_and_placeholder_fallback(self) -> None:
-        self.assertEqual(
-            parse_article_summary(INTERNAL_META_HTML),
-            "Comparing text RAG and multimodal search on the same corpus.",
-        )
-        self.assertEqual(
-            parse_article_summary(INTERNAL_DASH_META_HTML),
-            "it’s super tempting to take the path of least resistance.",
-        )
-        self.assertEqual(parse_article_summary("<html><body></body></html>"), "")
-
-    def test_build_feed_sorts_fetches_only_internal_and_survives_failure(self) -> None:
-        fetched_urls: list[str] = []
-        pages = {
-            BLOG_URL: INDEX_HTML,
-            "https://antaripasaha.com/blogs/when-search-needs-to-see": INTERNAL_META_HTML,
-            "https://antaripasaha.com/blogs/why-doing-hard-things-matter": INTERNAL_DASH_META_HTML,
-        }
+    def test_build_feed_fetches_index_only_sorts_and_omits_internal_summary(
+        self,
+    ) -> None:
+        requested: list[str] = []
 
         def fake_fetcher(url: str) -> str:
-            fetched_urls.append(url)
-            if url.endswith("/why-do-humans-forget"):
-                raise RuntimeError("network error")
-            return pages[url]
+            requested.append(url)
+            return INDEX_HTML
 
-        feed = build_feed(fetcher=fake_fetcher, max_workers=3)
+        feed = build_feed(fetcher=fake_fetcher)
+        self.assertEqual(requested, [BLOG_URL])
         self.assertEqual(feed.id, "antaripasaha")
         self.assertEqual(feed.title, "Antaripa Saha")
         self.assertEqual(feed.link, BLOG_URL)
         self.assertEqual(feed.language, "en")
 
-        # External links must not be fetched.
-        self.assertNotIn(
-            "https://www.decodingai.com/p/failure-patterns-in-ai-traces",
-            fetched_urls,
-        )
-        self.assertNotIn(
-            "https://parlance-labs.com/blog/posts/auto-evals/",
-            fetched_urls,
-        )
-
-        # Sorted descending by (pub_date, link).
         self.assertEqual(
             [item.link for item in feed.items],
             [
@@ -211,20 +138,12 @@ class TestAntaripaSahaSource(unittest.TestCase):
                 "https://antaripasaha.com/blogs/why-doing-hard-things-matter",
             ],
         )
-        self.assertEqual(
-            feed.items[0].summary,
-            "How to Find Failure Patterns in Your AI Traces (published on decodingai.com)",
-        )
+        self.assertEqual(feed.items[0].summary, "Published on decodingai.com")
         self.assertEqual(feed.items[0].categories, ("Evals",))
-        self.assertEqual(
-            feed.items[2].summary,
-            "Comparing text RAG and multimodal search on the same corpus.",
-        )
-        self.assertEqual(feed.items[3].summary, "Why do humans forget?")
-        self.assertEqual(
-            feed.items[4].summary,
-            "it’s super tempting to take the path of least resistance.",
-        )
+        self.assertEqual(feed.items[1].summary, "Published on parlance-labs.com")
+        self.assertEqual(feed.items[2].summary, "")
+        self.assertEqual(feed.items[3].summary, "")
+        self.assertEqual(feed.items[4].summary, "")
 
 
 if __name__ == "__main__":

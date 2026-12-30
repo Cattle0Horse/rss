@@ -36,7 +36,8 @@ def render_rss(feed: Feed, self_url: str | None = None) -> str:
         lines.append(f"      <pubDate>{format_datetime(item.pub_date)}</pubDate>")
         for category in item.categories:
             lines.append(f"      <category>{xml_escape(category)}</category>")
-        lines.append(f"      <description>{xml_escape(item.summary)}</description>")
+        if item.summary:
+            lines.append(f"      <description>{xml_escape(item.summary)}</description>")
         lines.append("    </item>")
 
     lines.extend(["  </channel>", "</rss>", ""])

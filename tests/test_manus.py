@@ -172,8 +172,8 @@ class TestManusSource(unittest.TestCase):
         self.assertEqual(en_fallback.summary, "$100M benchmark details")
         self.assertEqual(en_fallback.categories, ("工程",))
 
-        # Empty desc falls back to title.
-        self.assertEqual(items[2].summary, "无摘要公告")
+        # Empty desc stays empty so RSS omits duplicate title in <description>.
+        self.assertEqual(items[2].summary, "")
 
     def test_parse_blog_index_missing_or_empty_payload_raises(self) -> None:
         with self.assertRaises(ValueError):

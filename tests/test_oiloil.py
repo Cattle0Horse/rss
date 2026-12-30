@@ -1,42 +1,86 @@
-import unittest
 from datetime import timedelta, timezone
+import json
+import unittest
 
 from src.sources.oiloil import (
     BASE_URL,
     HOME_URL,
+    PREVIEW_NOTICE,
     PREVIEW_SUFFIX,
-    SITEMAP_URL,
     build_feed,
-    parse_article_detail,
-    parse_section_index,
-    parse_sitemap_dates,
+    parse_catalog,
+    parse_section_dates,
 )
 
-HOME_HTML = """<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <title>Oil Book · 宣传副标题</title>
-  <meta name="description" content="Oil 欧呦的 AI 实战课程与模型实测站">
-  <script type="application/ld+json">
-  [{"@context": "https://schema.org", "@type": "WebSite", "name": "Oil Book"}]
-  </script>
-</head>
-<body></body>
-</html>
-"""
 
-SITEMAP_XML = """<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://book.oiloil.org/articles/guide-a</loc>
-    <lastmod>2026-12-19</lastmod>
-  </url>
-  <url>
-    <loc>https://book.oiloil.org/articles/curated-b/</loc>
-    <lastmod>2026-12-20</lastmod>
-  </url>
-</urlset>
-"""
+def _next_f_script(payload: str) -> str:
+    return f"<script>self.__next_f.push({json.dumps([1, payload], ensure_ascii=False)})</script>"
+
+
+def _home_html() -> str:
+    hoisted_excerpt = "被 React Flight 提升到独立 T 块的中文实战摘要。"
+    catalog = [
+        {
+            "id": "blog:post-1",
+            "kind": "blog",
+            "slug": "post-1",
+            "title": "博客文章 1",
+            "excerpt": "博客原始摘要",
+            "url": "/blog/post-1",
+            "access": "free",
+        },
+        {
+            "id": "course:guide-a",
+            "kind": "course",
+            "slug": "guide-a",
+            "title": "实战指南 A",
+            "excerpt": "$9a",
+            "url": "/articles/guide-a",
+            "access": "paid",
+        },
+        {
+            "id": "curated:curated-b",
+            "kind": "curated",
+            "slug": "curated-b",
+            "title": "精选译文 B",
+            "excerpt": "",
+            "url": "/articles/curated-b",
+            "access": "free",
+        },
+        {
+            "id": "course:paid-no-excerpt",
+            "kind": "course",
+            "slug": "paid-no-excerpt",
+            "title": "无摘要付费指南",
+            "excerpt": "",
+            "url": "/articles/paid-no-excerpt",
+            "access": "paid",
+        },
+        {
+            "id": "course:undated",
+            "kind": "course",
+            "slug": "undated",
+            "title": "缺日期文章应跳过",
+            "excerpt": "不会被收录",
+            "url": "/articles/undated",
+            "access": "free",
+        },
+    ]
+    hoisted_bytes = hoisted_excerpt.encode("utf-8")
+    flight = (
+        f"9a:T{len(hoisted_bytes):x},{hoisted_excerpt}"
+        f'10:{{"searchCatalogItems":{json.dumps(catalog, ensure_ascii=False)}}}\n'
+    )
+    return (
+        '<!DOCTYPE html><html lang="zh-CN"><head>'
+        "<title>Oil Book · 宣传副标题</title>"
+        '<meta name="description" content="Oil 欧呦的 AI 实战课程与模型实测站">'
+        '<script type="application/ld+json">'
+        '[{"@context": "https://schema.org", "@type": "WebSite", "name": "Oil Book"}]'
+        "</script>"
+        f"</head><body>{_next_f_script(flight)}</body></html>"
+    )
+
 
 BLOG_INDEX_HTML = """<!DOCTYPE html>
 <html>
@@ -54,7 +98,7 @@ BLOG_INDEX_HTML = """<!DOCTYPE html>
     },
     {
       "@type": "BlogPosting",
-      "headline": "重复跨板块文章",
+      "headline": "跨板块文章",
       "datePublished": "2026-12-19",
       "url": "https://book.oiloil.org/articles/guide-a"
     }
@@ -66,161 +110,62 @@ BLOG_INDEX_HTML = """<!DOCTYPE html>
 </html>
 """
 
-ARTICLES_INDEX_HTML = """<!DOCTYPE html>
-<html>
-<head>
-<script type="application/ld+json">
-[{
-  "@context": "https://schema.org",
-  "@type": "CollectionPage",
-  "mainEntity": {
-    "@type": "ItemList",
-    "itemListElement": [
-      {
-        "@type": "ListItem",
-        "position": 1,
-        "name": "实战指南 A",
-        "url": "https://book.oiloil.org/articles/guide-a"
-      }
-    ]
-  }
-}]
-</script>
-</head>
-<body></body>
-</html>
-"""
+ARTICLES_INDEX_HTML = (
+    "<!DOCTYPE html><html><body>"
+    + _next_f_script(
+        '1:{"items":['
+        '{"slug":"guide-a","title":"实战指南 A","date":"2026-12-19"},'
+        '{"slug":"paid-no-excerpt","title":"无摘要付费指南","date":"2026-12-18"}'
+        "]}\n"
+    )
+    + "</body></html>"
+)
 
-CURATED_INDEX_HTML = """<!DOCTYPE html>
-<html>
-<head>
-<script type="application/ld+json">
-[{
-  "@context": "https://schema.org",
-  "@type": "CollectionPage",
-  "mainEntity": {
-    "@type": "ItemList",
-    "itemListElement": [
-      {
-        "@type": "ListItem",
-        "position": 1,
-        "name": "精选译文 B",
-        "url": "https://book.oiloil.org/articles/curated-b"
-      }
-    ]
-  }
-}]
-</script>
-</head>
-<body></body>
-</html>
-"""
-
-FREE_ARTICLE_HTML = """<!DOCTYPE html>
-<html>
-<head>
-  <meta name="description" content="备用摘要">
-  <script type="application/ld+json">
-  [{
-    "@type": "BlogPosting",
-    "headline": "博客文章 1",
-    "description": "JSON-LD 摘要",
-    "datePublished": "2026-12-16",
-    "isAccessibleForFree": true
-  }]
-  </script>
-</head>
-<body></body>
-</html>
-"""
-
-PREVIEW_ARTICLE_HTML = """<!DOCTYPE html>
-<html>
-<head>
-  <script type="application/ld+json">
-  [{
-    "@type": "Article",
-    "headline": "实战指南 A",
-    "description": "试读摘要",
-    "datePublished": "2026-12-19",
-    "isAccessibleForFree": false
-  }]
-  </script>
-</head>
-<body></body>
-</html>
-"""
-
-CURATED_ARTICLE_HTML = """<!DOCTYPE html>
-<html>
-<head>
-  <script type="application/ld+json">
-  [{
-    "@type": "Article",
-    "headline": "精选译文 B",
-    "description": "译文摘要",
-    "datePublished": "2026-12-20",
-    "isAccessibleForFree": true
-  }]
-  </script>
-</head>
-<body></body>
-</html>
-"""
+CURATED_INDEX_HTML = (
+    "<!DOCTYPE html><html><body>"
+    + _next_f_script(
+        '1:{"items":[{"slug":"curated-b","title":"精选译文 B","date":"2026-12-20"}]}\n'
+    )
+    + "</body></html>"
+)
 
 
 class TestOiloilSource(unittest.TestCase):
-    def test_parse_sitemap_dates(self) -> None:
-        dates = parse_sitemap_dates(SITEMAP_XML)
+    def test_parse_catalog_decodes_flight_chunks_and_access_notices(self) -> None:
+        title, desc, entries = parse_catalog(_home_html(), BASE_URL)
+        self.assertEqual(title, "Oil Book")
+        self.assertEqual(desc, "Oil 欧呦的 AI 实战课程与模型实测站")
+        self.assertEqual(len(entries), 5)
+
+        self.assertEqual(entries[0]["summary"], "博客原始摘要")
         self.assertEqual(
-            dates,
-            {
-                "https://book.oiloil.org/articles/guide-a": "2026-12-19",
-                "https://book.oiloil.org/articles/curated-b": "2026-12-20",
-            },
+            entries[1]["summary"],
+            f"被 React Flight 提升到独立 T 块的中文实战摘要。{PREVIEW_SUFFIX}",
         )
+        self.assertEqual(entries[2]["summary"], "")
+        self.assertEqual(entries[3]["summary"], PREVIEW_NOTICE)
 
-    def test_parse_section_index_blog_and_collection(self) -> None:
-        blog_entries = parse_section_index(BLOG_INDEX_HTML, "博客", BASE_URL)
-        self.assertEqual(len(blog_entries), 2)
-        self.assertEqual(blog_entries[0]["date_str"], "2026-12-16")
-        self.assertEqual(blog_entries[0]["category"], "博客")
-
-        article_entries = parse_section_index(ARTICLES_INDEX_HTML, "实战指南", BASE_URL)
-        self.assertEqual(len(article_entries), 1)
-        self.assertEqual(article_entries[0]["title"], "实战指南 A")
-        self.assertEqual(article_entries[0]["date_str"], "")
-
-    def test_parse_section_index_empty_raises(self) -> None:
+    def test_parse_catalog_and_section_dates_missing_raise(self) -> None:
         with self.assertRaises(ValueError):
-            parse_section_index("<html><body></body></html>", "博客")
+            parse_catalog("<html><body></body></html>")
+        with self.assertRaises(ValueError):
+            parse_section_dates("<html><body></body></html>", "博客")
 
-    def test_parse_free_article_detail(self) -> None:
-        detail = parse_article_detail(FREE_ARTICLE_HTML)
-        self.assertEqual(detail["title"], "博客文章 1")
-        self.assertEqual(detail["summary"], "JSON-LD 摘要")
-        self.assertEqual(detail["date_str"], "2026-12-16")
-        self.assertTrue(detail["is_free"])
-        self.assertNotIn(PREVIEW_SUFFIX, detail["summary"])
-
-    def test_parse_preview_article_appends_notice(self) -> None:
-        detail = parse_article_detail(PREVIEW_ARTICLE_HTML)
-        self.assertFalse(detail["is_free"])
-        self.assertEqual(detail["summary"], f"试读摘要{PREVIEW_SUFFIX}")
-
-    def test_build_feed_includes_all_merges_categories_and_survives_failure(self) -> None:
+    def test_build_feed_uses_index_pages_only_and_merges_categories(self) -> None:
         pages = {
-            HOME_URL: HOME_HTML,
-            SITEMAP_URL: SITEMAP_XML,
+            HOME_URL: _home_html(),
             f"{BASE_URL}/blog": BLOG_INDEX_HTML,
             f"{BASE_URL}/articles": ARTICLES_INDEX_HTML,
             f"{BASE_URL}/curated": CURATED_INDEX_HTML,
-            f"{BASE_URL}/blog/post-1": FREE_ARTICLE_HTML,
-            f"{BASE_URL}/articles/guide-a": PREVIEW_ARTICLE_HTML,
-            f"{BASE_URL}/articles/curated-b": CURATED_ARTICLE_HTML,
         }
+        requested: list[str] = []
 
-        feed = build_feed(fetcher=lambda url: pages[url], max_workers=3)
+        def fake_fetcher(url: str) -> str:
+            requested.append(url)
+            return pages[url]
+
+        feed = build_feed(fetcher=fake_fetcher)
+        self.assertEqual(set(requested), set(pages.keys()))
         self.assertEqual(feed.id, "oiloil")
         self.assertEqual(feed.title, "Oil Book")
         self.assertEqual(
@@ -228,23 +173,15 @@ class TestOiloilSource(unittest.TestCase):
             [
                 "https://book.oiloil.org/articles/curated-b",
                 "https://book.oiloil.org/articles/guide-a",
+                "https://book.oiloil.org/articles/paid-no-excerpt",
                 "https://book.oiloil.org/blog/post-1",
             ],
         )
-        self.assertEqual(feed.items[1].categories, ("博客", "实战指南"))
+        self.assertEqual(feed.items[0].summary, "")
         self.assertEqual(feed.items[0].pub_date.tzinfo, timezone(timedelta(hours=8)))
-
-        capped = build_feed(fetcher=lambda url: pages[url], max_workers=2, max_items=2)
-        self.assertEqual(len(capped.items), 2)
-
-        def flaky(url: str) -> str:
-            if url.endswith("/post-1"):
-                raise RuntimeError("timeout")
-            return pages[url]
-
-        resilient = build_feed(fetcher=flaky, max_workers=3)
-        self.assertEqual(len(resilient.items), 3)
-        self.assertEqual(resilient.items[2].summary, "博客文章 1")
+        self.assertEqual(feed.items[1].categories, ("博客", "实战指南"))
+        self.assertEqual(feed.items[2].summary, PREVIEW_NOTICE)
+        self.assertEqual(feed.items[3].summary, "博客原始摘要")
 
 
 if __name__ == "__main__":

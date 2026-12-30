@@ -1,9 +1,7 @@
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import re
 import sys
-from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
@@ -15,7 +13,6 @@ SOURCE_ID = "antaripasaha"
 DEFAULT_TITLE = "Antaripa Saha"
 BASE_URL = "https://antaripasaha.com"
 BLOG_URL = f"{BASE_URL}/blogs"
-FALLBACK_SUMMARY_MAX_CHARS = 400
 
 _MONTHS: dict[str, int] = {
     "jan": 1,
@@ -49,17 +46,6 @@ _ENGLISH_DATE_RE = re.compile(r"^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$")
 
 def _clean_text(text: str) -> str:
     return " ".join(text.split())
-
-
-def _is_meaningful(text: str) -> bool:
-    return any(ch.isalnum() for ch in text)
-
-
-def _truncate_text(text: str, max_chars: int = FALLBACK_SUMMARY_MAX_CHARS) -> str:
-    if len(text) <= max_chars:
-        return text
-    clipped = text[: max_chars - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
-    return f"{clipped or text[: max_chars - 1]}…"
 
 
 def _meta_content(soup: BeautifulSoup, attrs: dict[str, str]) -> str:
@@ -102,23 +88,21 @@ def _is_same_site(url: str, base_url: str = BASE_URL) -> bool:
     return bool(host) and host == base_host
 
 
-def _external_summary(title: str, link: str) -> str:
+def _external_notice(link: str) -> str:
     host = urlparse(link).netloc.lower().removeprefix("www.")
-    if host:
-        return f"{title} (published on {host})"
-    return title
+    return f"Published on {host}" if host else ""
 
 
 def parse_blog_index(
     html: str, base_url: str = BASE_URL
-) -> tuple[str, str, list[dict[str, Any]]]:
+) -> tuple[str, str, list[FeedItem]]:
     soup = BeautifulSoup(html, "html.parser")
     title = soup.title.get_text(strip=True) if soup.title else DEFAULT_TITLE
     title = title or DEFAULT_TITLE
     description = _meta_description(soup)
 
     anchors = soup.select("main a.article-list-item[href]")
-    entries: list[dict[str, Any]] = []
+    items: list[FeedItem] = []
     seen_links: set[str] = set()
 
     for anchor in anchors:
@@ -155,84 +139,28 @@ def parse_blog_index(
         category = _clean_text(cat_el.get_text(" ", strip=True)) if cat_el else ""
 
         seen_links.add(link)
-        entries.append(
-            {
-                "link": link,
-                "title": item_title,
-                "category": category,
-                "pub_date": pub_date,
-                "is_internal": _is_same_site(link, base_url),
-            }
+        summary = "" if _is_same_site(link, base_url) else _external_notice(link)
+        items.append(
+            FeedItem(
+                title=item_title,
+                link=link,
+                guid=link,
+                pub_date=pub_date,
+                summary=summary,
+                categories=(category,) if category else (),
+            )
         )
 
-    if not entries:
+    if not items:
         raise ValueError("No articles found on antaripasaha blogs index")
 
-    return title, description, entries
-
-
-def parse_article_summary(html: str) -> str:
-    soup = BeautifulSoup(html, "html.parser")
-    meta_desc = _meta_description(soup)
-    if _is_meaningful(meta_desc):
-        return meta_desc
-
-    containers = soup.select(".markdown-body") or [
-        el for el in (soup.find("article"), soup.find("main")) if el is not None
-    ]
-    for container in containers:
-        for paragraph in container.find_all("p"):
-            text = _clean_text(paragraph.get_text(" ", strip=True))
-            if _is_meaningful(text):
-                return _truncate_text(text)
-
-    return ""
-
-
-def _build_entry_item(
-    entry: dict[str, Any], fetcher: Callable[[str], str]
-) -> FeedItem:
-    link = entry["link"]
-    title = entry["title"]
-
-    if entry["is_internal"]:
-        summary = ""
-        try:
-            detail_html = fetcher(link)
-            summary = parse_article_summary(detail_html)
-        except Exception as exc:
-            print(
-                f"[warn] [{SOURCE_ID}] failed to fetch {link}: {exc}",
-                file=sys.stderr,
-            )
-        if not summary:
-            summary = title
-    else:
-        summary = _external_summary(title, link)
-
-    categories = (entry["category"],) if entry["category"] else ()
-    return FeedItem(
-        title=title,
-        link=link,
-        guid=link,
-        pub_date=entry["pub_date"],
-        summary=summary,
-        categories=categories,
-    )
-
-
-def build_feed(
-    fetcher: Callable[[str], str] = fetch_text, max_workers: int = 4
-) -> Feed:
-    index_html = fetcher(BLOG_URL)
-    title, description, entries = parse_blog_index(index_html, BASE_URL)
-
-    with ThreadPoolExecutor(max_workers=max(1, max_workers)) as executor:
-        items = list(
-            executor.map(lambda entry: _build_entry_item(entry, fetcher), entries)
-        )
-
     items.sort(key=lambda item: (item.pub_date, item.link), reverse=True)
+    return title, description, items
+
+
+def build_feed(fetcher: Callable[[str], str] = fetch_text) -> Feed:
+    index_html = fetcher(BLOG_URL)
+    title, description, items = parse_blog_index(index_html, BASE_URL)
     return Feed(
         id=SOURCE_ID,
         title=title,
