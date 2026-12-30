@@ -9,6 +9,7 @@ on:
       - main
     paths-ignore:
       - "README.md"
+      - "AGENTS.md"
       - "tests/**"
       - ".gitignore"
 
